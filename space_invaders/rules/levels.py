@@ -1,46 +1,15 @@
-"""Configuraciones y funciones puras para ajustar dificultad."""
+"""Funciones puras para ajustar dificultad y balance por nivel."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-WINDOW_WIDTH = 960
-WINDOW_HEIGHT = 720
-FPS = 60
-MAX_LEVEL = 10
-
-PLAYER_SIZE = 42
-PLAYER_BASE_SPEED = 320.0
-PLAYER_MAX_HEALTH = 4
-PLAYER_FIRE_COOLDOWN_MS = 230
-PLAYER_INVULNERABILITY_MS = 900
-
-BASE_PROJECTILE_SPEED = 520.0
-PROJECTILE_RADIUS = 5
-PROJECTILE_COLOR = (255, 245, 120)
-
-BASE_ENEMY_RADIUS = 16
-ENEMY_SPAWN_MARGIN = 20
-BASE_POINTS_PER_ENEMY = 100
-
-POWER_FAST_PROJECTILES = "Proyectiles rapidos"
-POWER_SHIELD = "Escudo temporal"
-POWER_MULTI_SHOT = "Disparo multiple"
-POWER_RAPID_FIRE = "Cadencia mejorada"
-
-POWER_SEQUENCE = (
-    POWER_FAST_PROJECTILES,
-    POWER_SHIELD,
-    POWER_MULTI_SHOT,
-    POWER_RAPID_FIRE,
+from .settings import (
+    BASE_POINTS_PER_ENEMY,
+    MAX_LEVEL,
+    POWER_DURATION_MS,
+    POWER_SEQUENCE,
 )
-
-POWER_DURATION_MS = {
-    POWER_FAST_PROJECTILES: 12_000,
-    POWER_SHIELD: 8_000,
-    POWER_MULTI_SHOT: 10_000,
-    POWER_RAPID_FIRE: 10_000,
-}
 
 
 @dataclass(frozen=True)

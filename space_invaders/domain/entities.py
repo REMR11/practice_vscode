@@ -7,20 +7,19 @@ from dataclasses import dataclass, field
 
 import pygame
 
-from .config import (
+from ..geometry.collisions import circle_rect_collide, circles_collide
+from ..geometry.vectors import (
+    clamp,
+    integrate_position,
+    normalize_vector,
+    rotate_vector,
+)
+from ..rules.settings import (
     PLAYER_INVULNERABILITY_MS,
     PLAYER_MAX_HEALTH,
     PLAYER_SIZE,
     PROJECTILE_COLOR,
     PROJECTILE_RADIUS,
-)
-from .utils import (
-    circle_rect_collide,
-    circles_collide,
-    clamp,
-    integrate_position,
-    normalize_vector,
-    rotate_vector,
 )
 
 Color = tuple[int, int, int]

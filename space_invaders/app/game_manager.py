@@ -1,61 +1,51 @@
-"""Gestor principal del juego Space Invaders."""
+"""Gestor principal del juego: bucle, maquina de estados y orquestacion."""
 
 from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass
-from enum import Enum, auto
 
 import pygame
 
-from .config import (
-    BASE_ENEMY_RADIUS,
-    BASE_PROJECTILE_SPEED,
-    ENEMY_SPAWN_MARGIN,
-    FPS,
-    MAX_LEVEL,
-    POWER_FAST_PROJECTILES,
-    POWER_MULTI_SHOT,
-    POWER_RAPID_FIRE,
-    POWER_SHIELD,
-    PLAYER_BASE_SPEED,
-    PLAYER_FIRE_COOLDOWN_MS,
-    WINDOW_HEIGHT,
-    WINDOW_WIDTH,
+from ..domain.entities import Enemy, Player, Projectile
+from ..domain.powers import ActivePower
+from ..geometry.collisions import is_outside_screen, random_border_position
+from ..geometry.vectors import vector_between_points
+from ..input.controls import PlayerIntent, read_player_intent
+from ..persistence.storage import load_best_score, save_best_score
+from ..rendering import (
+    HudData,
+    draw_background,
+    draw_game_over_screen,
+    draw_playing_screen,
+    draw_start_screen,
+)
+from ..rules.levels import (
     build_level_settings,
     power_duration_ms,
     power_name_for_level,
     score_for_enemy,
 )
-from .entities import Enemy, Player, Projectile
-from .storage import load_best_score, save_best_score
-from .utils import (
-    format_power_label,
-    is_outside_screen,
-    random_border_position,
-    vector_between_points,
+from ..rules.settings import (
+    BASE_ENEMY_RADIUS,
+    BASE_PROJECTILE_SPEED,
+    ENEMY_SPAWN_MARGIN,
+    FPS,
+    MAX_LEVEL,
+    PLAYER_BASE_SPEED,
+    PLAYER_FIRE_COOLDOWN_MS,
+    POWER_FAST_PROJECTILES,
+    POWER_MULTI_SHOT,
+    POWER_RAPID_FIRE,
+    POWER_SHIELD,
+    WINDOW_HEIGHT,
+    WINDOW_WIDTH,
 )
-
-
-class GameState(Enum):
-    """Estados principales de la interfaz."""
-
-    START_SCREEN = auto()
-    PLAYING = auto()
-    GAME_OVER = auto()
-
-
-@dataclass
-class ActivePower:
-    """Representa un poder temporal activo."""
-
-    name: str
-    expires_at_ms: int
+from .state import GameState
 
 
 class GameManager:
-    """Controla el ciclo de juego, logica y renderizado."""
+    """Controla el ciclo de juego, logica y orquesta render/input."""
 
     def __init__(self) -> None:
         pygame.init()
@@ -171,32 +161,24 @@ class GameManager:
         self._check_level_progress(now_ms)
 
     def _update_player(self, now_ms: int, delta_seconds: float) -> None:
-        """Actualiza movimiento y disparo del jugador."""
+        """Aplica la intencion de entrada al movimiento y disparo del jugador."""
 
-        keys = pygame.key.get_pressed()
-        move_x = int(keys[pygame.K_d] or keys[pygame.K_RIGHT]) - int(
-            keys[pygame.K_a] or keys[pygame.K_LEFT]
+        intent = read_player_intent()
+        self.player.move(
+            intent.move_x, intent.move_y, delta_seconds, WINDOW_WIDTH, WINDOW_HEIGHT
         )
-        move_y = int(keys[pygame.K_s] or keys[pygame.K_DOWN]) - int(
-            keys[pygame.K_w] or keys[pygame.K_UP]
-        )
+        if intent.wants_to_shoot:
+            self._attempt_shot(now_ms, intent)
 
-        self.player.move(move_x, move_y, delta_seconds, WINDOW_WIDTH, WINDOW_HEIGHT)
-
-        wants_to_shoot = bool(keys[pygame.K_SPACE] or pygame.mouse.get_pressed()[0])
-        if wants_to_shoot:
-            self._attempt_shot(now_ms)
-
-    def _attempt_shot(self, now_ms: int) -> None:
+    def _attempt_shot(self, now_ms: int, intent: PlayerIntent) -> None:
         """Genera disparos si el enfriamiento lo permite."""
 
         cooldown_ms = self._current_fire_cooldown_ms(now_ms)
         if not self.player.can_shoot(now_ms, cooldown_ms):
             return
 
-        target = pygame.mouse.get_pos()
         direction = vector_between_points(
-            (self.player.x_value, self.player.y_value), (float(target[0]), float(target[1]))
+            (self.player.x_value, self.player.y_value), intent.aim_target
         )
         projectiles = self.player.create_projectiles(
             direction=direction,
@@ -375,102 +357,43 @@ class GameManager:
     def _render(self, now_ms: int) -> None:
         """Dibuja la pantalla segun el estado actual."""
 
-        self._draw_background(now_ms)
+        draw_background(self.screen, self.background_stars, now_ms)
         if self.state == GameState.START_SCREEN:
-            self._draw_start_screen()
-        elif self.state == GameState.PLAYING:
-            self._draw_playing_screen(now_ms)
-        elif self.state == GameState.GAME_OVER:
-            self._draw_game_over_screen()
-
-    def _draw_background(self, now_ms: int) -> None:
-        """Dibuja fondo espacial simple."""
-
-        self.screen.fill((8, 10, 22))
-        for star_x, star_y, size, phase in self.background_stars:
-            brightness = 120 + int(90 * (0.5 + 0.5 * math.sin(now_ms / 850 + phase)))
-            color_value = max(90, min(255, brightness))
-            color = (color_value, color_value, min(255, color_value + 25))
-            pygame.draw.circle(self.screen, color, (star_x, star_y), size)
-
-    def _draw_start_screen(self) -> None:
-        """Pantalla inicial con controles e instrucciones."""
-
-        title = self.title_font.render("SPACE INVADERS", True, (255, 255, 255))
-        subtitle = self.text_font.render(
-            "Supera 10 niveles de dificultad progresiva", True, (180, 210, 255)
-        )
-        lines = [
-            "Mover: WASD o flechas",
-            "Disparar: clic izquierdo o barra espaciadora (apunta con el mouse)",
-            "Cada nivel te otorga un poder temporal",
-            "Esc: salir del juego",
-            "Presiona ENTER para comenzar",
-        ]
-
-        self.screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 180)))
-        self.screen.blit(subtitle, subtitle.get_rect(center=(WINDOW_WIDTH // 2, 235)))
-
-        for index, line in enumerate(lines):
-            text = self.small_font.render(line, True, (220, 220, 220))
-            self.screen.blit(text, text.get_rect(center=(WINDOW_WIDTH // 2, 320 + index * 42)))
-
-    def _draw_playing_screen(self, now_ms: int) -> None:
-        """Renderizado durante la partida."""
-
-        for projectile in self.projectiles:
-            projectile.draw(self.screen)
-        for enemy in self.enemies:
-            enemy.draw(self.screen)
-
-        self.player.draw(self.screen, shield_active=self._is_shield_active(now_ms), now_ms=now_ms)
-        self._draw_hud(now_ms)
-
-    def _draw_hud(self, now_ms: int) -> None:
-        """Dibuja marcador en tiempo real."""
-
-        if self.active_power and now_ms < self.active_power.expires_at_ms:
-            power_text = format_power_label(
-                self.active_power.name, now_ms, self.active_power.expires_at_ms
+            draw_start_screen(
+                self.screen, self.title_font, self.text_font, self.small_font
             )
-        else:
-            power_text = "Ninguno"
+        elif self.state == GameState.PLAYING:
+            draw_playing_screen(
+                self.screen,
+                self.small_font,
+                projectiles=self.projectiles,
+                enemies=self.enemies,
+                player=self.player,
+                shield_active=self._is_shield_active(now_ms),
+                now_ms=now_ms,
+                hud_data=self._build_hud_data(),
+            )
+        elif self.state == GameState.GAME_OVER:
+            draw_game_over_screen(
+                self.screen,
+                self.title_font,
+                self.text_font,
+                self.small_font,
+                score=self.score,
+                level=self.level,
+                best_score=self.best_score,
+            )
 
-        progress_text = f"Objetivo nivel: {self.kills_in_level}/{self.level_settings.required_kills}"
-        header_text = (
-            f"Nivel: {self.level} | Puntos: {self.score} | Mejor: {self.best_score}"
+    def _build_hud_data(self) -> HudData:
+        """Empaqueta el estado actual para el marcador."""
+
+        return HudData(
+            level=self.level,
+            score=self.score,
+            best_score=self.best_score,
+            kills_in_level=self.kills_in_level,
+            required_kills=self.level_settings.required_kills,
+            player_health=self.player.health,
+            player_max_health=self.player.max_health,
+            active_power=self.active_power,
         )
-        footer_text = f"Poder activo: {power_text} | Vida: {self.player.health}/{self.player.max_health}"
-
-        header_surface = self.small_font.render(header_text, True, (255, 255, 255))
-        progress_surface = self.small_font.render(progress_text, True, (190, 225, 255))
-        footer_surface = self.small_font.render(footer_text, True, (170, 255, 190))
-
-        self.screen.blit(header_surface, (20, 14))
-        self.screen.blit(progress_surface, (20, 42))
-        self.screen.blit(footer_surface, (20, 70))
-
-    def _draw_game_over_screen(self) -> None:
-        """Pantalla final con ranking y resumen."""
-
-        title = self.title_font.render("FIN DE LA PARTIDA", True, (255, 120, 120))
-        score_line = self.text_font.render(
-            f"Puntuacion final: {self.score}", True, (255, 255, 255)
-        )
-        level_line = self.text_font.render(
-            f"Nivel alcanzado: {self.level}", True, (255, 255, 255)
-        )
-        best_line = self.text_font.render(
-            f"Mejor puntuacion registrada: {self.best_score}", True, (255, 255, 180)
-        )
-        retry_line = self.small_font.render(
-            "Presiona R o ENTER para jugar de nuevo | ESC para salir",
-            True,
-            (210, 210, 210),
-        )
-
-        self.screen.blit(title, title.get_rect(center=(WINDOW_WIDTH // 2, 220)))
-        self.screen.blit(score_line, score_line.get_rect(center=(WINDOW_WIDTH // 2, 300)))
-        self.screen.blit(level_line, level_line.get_rect(center=(WINDOW_WIDTH // 2, 345)))
-        self.screen.blit(best_line, best_line.get_rect(center=(WINDOW_WIDTH // 2, 390)))
-        self.screen.blit(retry_line, retry_line.get_rect(center=(WINDOW_WIDTH // 2, 470)))

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-DEFAULT_RANKING_FILE = Path(__file__).resolve().parent.parent / "highscore.txt"
+# El archivo de ranking vive en la raiz del proyecto (dos niveles por encima
+# de este modulo: space_invaders/persistence/storage.py -> raiz).
+DEFAULT_RANKING_FILE = Path(__file__).resolve().parents[2] / "highscore.txt"
 
 
 def load_best_score(file_path: Path = DEFAULT_RANKING_FILE) -> int:
